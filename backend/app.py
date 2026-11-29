@@ -73,17 +73,17 @@ class Resolve(BaseModel):
 
 # User credit = 1000 internal units (10 RUB).
 # Prices are server-side, ensuring the displayed price matches YDB reserve.
-GENERATION_PRICE_KOPEKS = 500
+GENERATION_PRICE_KOPEKS = 400
 
 def model_prices():
     return {
-        'grok': 500,
-        'grok_detail': 750,
-        'gpt_image_26': 500,  # legacy alias of Flare
-        'gpt_image_26_flare': 500,
-        'gpt_image_26_sunburst': 750,
-        'nano_banana_21': 500,
-        'nano_banana_pro': 750,
+        'grok': 400,
+        'grok_detail': 650,
+        'gpt_image_26': 400,  # legacy alias of Flare
+        'gpt_image_26_flare': 400,
+        'gpt_image_26_sunburst': 650,
+        'nano_banana_21': 400,
+        'nano_banana_pro': 650,
     }
 
 @app.get('/api/health')
