@@ -47,6 +47,13 @@ let currentWallet = {available:0, held:0};
 let paymentOrdersById = new Map();
 const HISTORY_FIRST_PAGE = 10, MOVEMENT_FIRST_PAGE = 15;
 let visibleJobs = HISTORY_FIRST_PAGE, visibleMovements = MOVEMENT_FIRST_PAGE;
+// Display windows only; never delete records or alter balance calculations.
+const ARCHIVE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const MOVEMENT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+function withinRecentWindow(item, windowMs, now = Date.now()) {
+  const timestamp = Date.parse(item?.created_at);
+  return Number.isFinite(timestamp) && timestamp <= now && timestamp >= now - windowMs;
+}
 
 async function api(path, opts = {}) {
   const res = await fetch(base + path, {
@@ -69,6 +76,7 @@ function check() {
 }
 async function login() {
   $('retry').classList.add('hidden');
+  $('subscribe').classList.add('hidden');
   $('gate-title').textContent = 'Проверяем подключение…';
   try {
     const init = window.WebApp?.initData;
@@ -78,15 +86,22 @@ async function login() {
       body:JSON.stringify({init_data:init})
     });
     const data = await response.json();
-    if (!response.ok) throw Error(data.detail || 'Ошибка входа');
+    if (!response.ok) {
+      const error = Error(data.detail || 'Ошибка входа');
+      error.subscriptionRequired = response.status === 403 && /подпис|канал/i.test(String(data.detail || ''));
+      throw error;
+    }
     token = data.token;
     await refresh();
     $('gate').classList.add('hidden');
     $('workspace').classList.remove('hidden');
   } catch (err) {
-    $('gate-title').textContent = 'Доступ не подтверждён';
-    $('gate-message').textContent = err.message;
-    $('retry').classList.remove('hidden');
+    const needsSubscription = err.subscriptionRequired === true;
+    $('gate-title').textContent = needsSubscription ? 'Необходима подписка на канал MAX' : 'Доступ не подтверждён';
+    $('gate-message').textContent = needsSubscription ? '' : err.message;
+    $('gate-message').classList.toggle('hidden', needsSubscription);
+    $('subscribe').classList.toggle('hidden', !needsSubscription);
+    $('retry').classList.toggle('hidden', needsSubscription);
   }
 }
 async function refresh() {
@@ -121,20 +136,56 @@ async function refresh() {
   renderHistory();
 }
 
+// Result panel stays visible: only image, metadata and buttons change.
+function showResultImage(url, job = {}) {
+  const visibleUrl = safeHttps(url);
+  if (!visibleUrl) return;
+  const names = {
+    grok:'Grok Imagine 2.0', grok_detail:'Grok Imagine 2.0 Official',
+    gpt_image_26_flare:'GPT Image 2.6 Flare', gpt_image_26_sunburst:'GPT Image 2.6 Sunburst',
+    nano_banana_21:'Nano Banana 2.1 2K', nano_banana_pro:'Nano Banana Pro 2K'
+  };
+  const model = names[job.model] || modelName(job.model) || '—';
+  const aspect = job.aspect || '—';
+  // Actual archived job price only; do not recalculate from current tariffs.
+  const amount = job.price ?? job.price_units ?? job.price_kopeks;
+  const cost = amount != null && Number.isFinite(Number(amount)) ? credits(amount) : '—';
+  $('result-metadata').textContent = `${model} · ${aspect} · ${cost}`;
+  $('result-image').src = visibleUrl;
+  $('download').href = visibleUrl;
+  $('result-placeholder').classList.add('hidden');
+  $('result-metadata').classList.remove('hidden');
+  $('result-image').classList.remove('hidden');
+  $('result-actions').classList.remove('hidden');
+}
+
+function clearResultImage() {
+  $('result-image').removeAttribute('src');
+  $('download').removeAttribute('href');
+  $('result-metadata').textContent = '';
+  $('result-placeholder').classList.remove('hidden');
+  $('result-metadata').classList.add('hidden');
+  $('result-image').classList.add('hidden');
+  $('result-actions').classList.add('hidden');
+}
+
 async function openHistoryJob(job) {
-  if (job.status !== 'completed') {
-    message('Задание: ' + statusName(job.status) + '. Результат пока недоступен.', job.status === 'failed');
-    return;
-  }
   try {
-    // A fresh API call renews the ten-minute signed Object Storage URL.
-    const response = await api('/api/history');
-    const fresh = (response.jobs || []).find(j => j.job_id === job.job_id);
-    const image = safeHttps(fresh?.image_url);
-    if (!image) throw Error('Ссылка на изображение недоступна. Обновите историю.');
-    $('result-image').src = image;
-    $('download').href = image;
-    $('result-panel').classList.remove('hidden');
+    // Always read the current server status rather than the status captured when
+    // the archive was rendered. Also refresh the short-lived signed image URL.
+    const response = await api('/api/history', {cache:'no-store'});
+    const jobs = Array.isArray(response.jobs) ? response.jobs : [];
+    const fresh = jobs.find(j => j.job_id === job.job_id);
+    if (!fresh) throw Error('Задание не найдено в актуальной истории. Обновите приложение.');
+    currentHistory.jobs = jobs;
+    renderJobs();
+    if (fresh.status !== 'completed') {
+      message('Задание: ' + statusName(fresh.status) + '. Результат пока недоступен.', fresh.status === 'failed');
+      return;
+    }
+    const image = safeHttps(fresh.image_url);
+    if (!image) throw Error('Ссылка на изображение недоступна. Попробуйте обновить историю.');
+    showResultImage(image, {...job, ...fresh});
     message('Сохранённое изображение открыто из архива.');
     $('result-panel').scrollIntoView({behavior:'smooth'});
   } catch (err) { message(err.message, true); }
@@ -143,7 +194,8 @@ async function openHistoryJob(job) {
 function renderJobs() {
   const container = $('history');
   container.replaceChildren();
-  for (const job of currentHistory.jobs.slice(0, visibleJobs)) {
+  const recentJobs = currentHistory.jobs.filter(job => withinRecentWindow(job, ARCHIVE_WINDOW_MS));
+  for (const job of recentJobs.slice(0, visibleJobs)) {
     const row = el('button', 'history-item history-job');
     row.type = 'button';
     const left = el('span', 'history-job-body');
@@ -154,8 +206,8 @@ function renderJobs() {
     row.addEventListener('click', () => { void openHistoryJob(job); });
     container.append(row);
   }
-  if (!currentHistory.jobs.length) container.textContent = 'История пока пуста.';
-  const remainder = Math.max(0, currentHistory.jobs.length - visibleJobs);
+  if (!recentJobs.length) container.textContent = 'За последние 7 дней генераций нет.';
+  const remainder = Math.max(0, recentJobs.length - visibleJobs);
   $('history-more').classList.toggle('hidden', remainder === 0);
   $('history-more').textContent = `Показать ещё генерации (${remainder})`;
 }
@@ -178,7 +230,9 @@ function renderMovements() {
     }
     return {m, after};
   });
-  for (const {m, after} of rows.slice(0, visibleMovements)) {
+  // Build balances using the entire movement history, then filter visible rows.
+  const recentRows = rows.filter(({m}) => withinRecentWindow(m, MOVEMENT_WINDOW_MS));
+  for (const {m, after} of recentRows.slice(0, visibleMovements)) {
     const job = byJob.get(m.reference);
     const price = job && Number.isFinite(Number(job.price)) ? Number(job.price) : reservedByReference.get(m.reference);
     const label = job ? (modelName(job.model) || `${kindName(job.kind)} ${job.aspect || ''}`) : '';
@@ -220,8 +274,8 @@ function renderMovements() {
     }
     container.append(row);
   }
-  if (!currentHistory.movements.length) container.textContent = 'Операций пока нет.';
-  const remaining = Math.max(0, currentHistory.movements.length - visibleMovements);
+  if (!recentRows.length) container.textContent = 'За последние 30 дней операций нет.';
+  const remaining = Math.max(0, recentRows.length - visibleMovements);
   $('movements-more').classList.toggle('hidden', remaining === 0);
   $('movements-more').textContent = `Показать ещё операции (${remaining})`;
 }
@@ -285,9 +339,7 @@ $('generate').onclick = async () => {
       headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
     if (data.status === 'completed' && safeHttps(data.image_url)) {
       pendingRequestId = ''; // Completed jobs never need an idempotent retry.
-      $('result-image').src = data.image_url;
-      $('download').href = data.image_url;
-      $('result-panel').classList.remove('hidden');
+      showResultImage(data.image_url, {...payload, ...data});
       message('Изображение создано!');
       $('result-panel').scrollIntoView({behavior:'smooth'});
     } else if (data.status === 'failed') {
@@ -297,6 +349,10 @@ $('generate').onclick = async () => {
       message('Задание: ' + statusName(data.status) + '. Не создавайте повторную генерацию до проверки.');
     }
     await refresh();
+    if (data.status === 'completed' && safeHttps(data.image_url)) {
+      const saved = currentHistory.jobs.find(job => job.job_id === data.job_id || job.request_id === payload.request_id);
+      if (saved) showResultImage(data.image_url, {...payload, ...data, ...saved});
+    }
   } catch (err) {
     // Never create a second paid task after a mere HTTP/network error.
     // The server confirms a refund by returning status=failed for THIS request_id.
@@ -319,7 +375,7 @@ $('generate').onclick = async () => {
   } finally { busy = false; check(); }
 };
 $('new-image').onclick = () => {
-  $('result-panel').classList.add('hidden');
+  clearResultImage();
   $('rights').checked = false;
   pendingRequestId = '';
   check();

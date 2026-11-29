@@ -17,34 +17,7 @@ async function api(path,{method='GET',body=null}={}) {
   return result;
 }
 function info(id,text,isError=false) {const n=$(id);n.textContent=text;n.classList.toggle('error',isError);}
-// Compare the user's stated amount with the selected application, not OCR.
-// A bank receipt image cannot be reliably read or verified in the browser.
-function actualAmountKopeks(){
-  const raw=$('pay-actual-amount').value.trim().replace(/\s/g,'').replace(',','.');
-  if(!/^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$/.test(raw))return null;
-  const [major,minor='']=raw.split('.');
-  const value=Number(major)*100+Number(minor.padEnd(2,'0'));
-  return Number.isSafeInteger(value)&&value>0?value:null;
-}
-function checkAmountMatch(){
-  const warning=$('pay-amount-warning');
-  const typed=$('pay-actual-amount').value.trim();
-  warning.classList.toggle('hidden',!typed || !currentOrder);
-  if(!typed || !currentOrder){warning.textContent='';return false;}
-  const actual=actualAmountKopeks();
-  const expected=Number(currentOrder.amount);
-  if(actual===null){
-    warning.textContent='Укажите сумму чека в рублях, например 50,00.';
-    warning.classList.add('error');return false;
-  }
-  if(actual!==expected){
-    warning.textContent=`Внимание! Сумма заявки — ${rubles(expected)}, а указанная вами оплата — ${rubles(actual)}. Вы можете отправить чек. Администратор проверит фактическое поступление в ВТБ и начислит кредиты только на подтверждённую сумму.`;
-    warning.classList.remove('error');return true;
-  }
-  warning.textContent='';warning.classList.add('hidden');warning.classList.remove('error');
-  return true;
-}
-$('pay-actual-amount').addEventListener('input',checkAmountMatch);
+// The application amount is saved on the server; the user only uploads a bank receipt.
 
 async function login() {
   $('retry').classList.add('hidden');
@@ -72,7 +45,6 @@ function clearSelectedOrder() {
   $('pay-order').classList.add('hidden');
   $('pay-start').classList.remove('hidden');
   $('pay-proof-file').value='';
-  $('pay-actual-amount').value='';checkAmountMatch();
   info('pay-message','');
 }
 async function loadOrders(){
@@ -94,8 +66,7 @@ async function loadOrders(){
       $('pay-proof').classList.toggle('hidden',!actionable);
       $('pay-qr-button').classList.toggle('hidden',!actionable||(!paymentQr&&!paymentLink));
       $('pay-start').classList.toggle('hidden',actionable);
-      if(!actionable){$('pay-proof-file').value='';$('pay-actual-amount').value='';}
-      checkAmountMatch();
+      if(!actionable){$('pay-proof-file').value='';}
       info('pay-message',updated.status==='clarify'?('Требуется уточнение: '+(updated.clarify_reason||'Загрузите новое подтверждение.')):'');
     }else{
       currentOrder=updated;
@@ -115,7 +86,6 @@ async function loadOrders(){
     list.append(button);
   }
   if(!orders.length)list.textContent='Заявок пока нет.';
-  checkAmountMatch();
 }
 function showOrder(o){
   if(o.status==='cancelled'||o.status==='canceled'){clearSelectedOrder();return;}
@@ -127,7 +97,6 @@ function showOrder(o){
   $('pay-qr-button').classList.toggle('hidden',!actionable||(!paymentQr&&!paymentLink));
   $('pay-start').classList.toggle('hidden',actionable);
   $('pay-proof-file').value='';
-  $('pay-actual-amount').value='';checkAmountMatch();
   info('pay-message',o.status === 'clarify' ? ('Требуется уточнение: '+(o.clarify_reason||'Загрузите новое подтверждение.')) : '');
   $('pay-my-orders').querySelectorAll('.payment-order-card').forEach(b=>b.classList.toggle('selected',b.dataset.orderId===o.order_id));
 }
@@ -188,10 +157,6 @@ async function preparePaymentProof(file) {
 
 $('pay-submit').onclick=async()=>{
   if(!currentOrder)return;
-  if(!checkAmountMatch()){
-    info('pay-message','Укажите фактически оплаченную сумму из банковского чека.',true);
-    return;
-  }
   const file=$('pay-proof-file').files?.[0];
   const b=$('pay-submit');b.disabled=true;
   try{

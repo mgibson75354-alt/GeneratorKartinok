@@ -1477,3 +1477,19 @@ html, body {
         max-height: 90dvh;
     }
 }
+
+/* IGK: show section 02 permanently, hide preview controls until selection. */
+#result-metadata {
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--muted);
+    margin: 10px 0 14px;
+    overflow-wrap: anywhere;
+}
+
+/* Exactly 15px AFTER the headings of sections 03 and 04, before the lists. */
+.panel > .eyebrow + #history,
+.panel > .eyebrow + #movements {
+    margin-top: 15px;
+}

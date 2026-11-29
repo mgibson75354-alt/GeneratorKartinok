@@ -49,12 +49,8 @@
                             class="sbp-mini-mark" aria-hidden="true"><i></i><i></i><i></i></span></button>
                     <div id="pay-proof"><label for="pay-proof-file">Прикрепите чек об оплате (JPG, PNG до 8 МБ —
                         изображение будет оптимизировано; PDF до 2 МБ)</label><input id="pay-proof-file" type="file"
-                                                                                     accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"><label
-                            for="pay-actual-amount">Сумма фактической оплаты по банковскому чеку, ₽</label><input
-                            id="pay-actual-amount" type="text" inputmode="decimal" maxlength="12" autocomplete="off"
-                            placeholder="Например, 50,00" aria-describedby="pay-amount-warning">
-                        <p id="pay-amount-warning" class="status hidden" role="alert" aria-live="polite"></p>
-                        <button type="button" id="pay-submit" class="button outline payment-action-outline">Отправить
+                                                                                     accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf">
+                        <button type="button" id="pay-submit" class="button outline payment-action-outline" style="margin-top: 15px;">Отправить
                             подтверждение оплаты
                         </button>
                     </div>
@@ -114,6 +110,6 @@
         <iframe id="legal-frame" title="Юридический документ" loading="lazy"></iframe>
     </div>
 </div>
-<script src="payment.js?v=igk-v27-paid-amount"></script>
+<script src="payment.js?v=igk-no-actual-amount-20261129-1"></script>
 </body>
 </html>
