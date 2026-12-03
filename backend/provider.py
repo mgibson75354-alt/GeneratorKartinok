@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass, field
 import os
+import re
 import time
 from urllib.parse import urlparse
 import requests
@@ -150,7 +151,7 @@ def reapi_model(choice,mode,aspect):
     return REAPI_STANDARD if mode == 'text' and aspect in STANDARD_RATIOS else REAPI_OFFICIAL
 
 
-def _reapi(prompt,mode,reference_url,aspect,model_choice='grok'):
+def _reapi(prompt,mode,reference_url,aspect,model_choice='grok',on_task_created=None):
     key=os.getenv('REAPI_API_KEY','')
     if not key:raise ProviderError('REAPI_API_KEY не настроен',definite=True)
     if mode=='reference' and not reference_url:raise ProviderError('Не загружен референс',definite=True)
@@ -185,6 +186,10 @@ def _reapi(prompt,mode,reference_url,aspect,model_choice='grok'):
     if not r.ok:raise ProviderError(f'reAPI ответил HTTP {r.status_code}',definite=r.status_code in (400,401,403,404,422))
     submitted=_body(r);task_id=_task_id(submitted)
     if not task_id:raise ProviderError('reAPI не вернул идентификатор задачи. Требуется сверка.')
+    if on_task_created is not None:
+        # Preserve the existing paid task ID before polling; never start another POST.
+        try:on_task_created(task_id,model)
+        except Exception:pass  # The caller still has the task ID for error reconciliation.
     max_wait=max(10,min(115,int(os.getenv('REAPI_MAX_POLL_SECONDS','95'))))
     deadline=time.monotonic()+max_wait
     while time.monotonic()<deadline:
@@ -196,7 +201,7 @@ def _reapi(prompt,mode,reference_url,aspect,model_choice='grok'):
         status=data.get('status','')
         if status in ('failed','cancelled','canceled'):
             raise ProviderError('Задача reAPI завершилась ошибкой; проверьте списание в кабинете',task_id=task_id)
-        if status=='completed':
+        if status in ('completed','succeeded','success','done','finished'):
             url=_image_url(task)
             if not url:raise ProviderError('reAPI завершил задачу без изображения',task_id=task_id)
             raw=_download_reapi_image(url,task_id)
@@ -205,7 +210,35 @@ def _reapi(prompt,mode,reference_url,aspect,model_choice='grok'):
     raise ProviderError('reAPI продолжает обработку: резерв сохранён. Требуется проверка',task_id=task_id)
 
 
-def generate(prompt,mode='text',reference=None,*,selected='proxyapi',aspect='1:1',reference_url='',model_choice='grok'):
+
+def fetch_existing_reapi_result(task_id,model):
+    """GET only: return finished image, None while pending; never launch generation."""
+    if not isinstance(task_id,str) or not re.fullmatch(r'[A-Za-z0-9_-]{8,160}',task_id):
+        raise ProviderError('Некорректный идентификатор задачи reAPI')
+    key=os.getenv('REAPI_API_KEY','')
+    if not key:raise ProviderError('REAPI_API_KEY не настроен',task_id=task_id)
+    headers={'Authorization':f'Bearer {key}'}
+    try:
+        r=requests.get(REAPI_BASE+'/tasks/'+task_id,headers=headers,timeout=(5,15))
+    except requests.RequestException as exc:
+        raise ProviderError('Не удалось проверить существующую задачу reAPI',task_id=task_id) from exc
+    if not r.ok:raise ProviderError(f'Проверка существующей задачи HTTP {r.status_code}',task_id=task_id)
+    task=_body(r,task_id)
+    data=_task_payload(task)
+    status=str(data.get('status','')).lower()
+    if status in ('failed','cancelled','canceled'):
+        # Financial outcome requires provider audit. Never release a hold solely on status.
+        raise ProviderError('reAPI сообщил об ошибке задания: требуется сверка оплаты',task_id=task_id)
+    if status not in ('completed','succeeded','success','done','finished'):return None
+    url=_image_url(task)
+    if not url:raise ProviderError('Готовая задача reAPI не содержит ссылки на изображение',task_id=task_id)
+    raw=_download_reapi_image(url,task_id)
+    usage=data.get('usage') or task.get('usage') or {}
+    return GenerationResult(raw,'reapi',model,task_id=task_id,
+                            reported_usage=usage if isinstance(usage,dict) else {})
+
+
+def generate(prompt,mode='text',reference=None,*,selected='proxyapi',aspect='1:1',reference_url='',model_choice='grok',on_task_created=None):
     if selected=='proxyapi':return _proxy(prompt,mode,reference,aspect)
-    if selected=='reapi':return _reapi(prompt,mode,reference_url,aspect,model_choice)
+    if selected=='reapi':return _reapi(prompt,mode,reference_url,aspect,model_choice,on_task_created)
     raise ProviderError('Неизвестный провайдер',definite=True)

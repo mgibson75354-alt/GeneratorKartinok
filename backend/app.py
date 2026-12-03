@@ -5,6 +5,8 @@ import json
 import uuid
 from functools import lru_cache
 from io import BytesIO
+from datetime import datetime, timezone
+import logging
 from typing import Literal
 from fastapi import FastAPI, Depends, Header, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
@@ -147,11 +149,47 @@ def profile(uid:str=Depends(user)):
             'available_models':['grok','grok_detail','gpt_image_26_flare','gpt_image_26_sunburst','nano_banana_21','nano_banana_pro'] if os.getenv('REAPI_API_KEY') else [],
             'model_prices':model_prices()}
 
+def _reconcile_existing_image(uid,job,audit):
+    """Read existing provider task and settle at most once; no paid generation POST."""
+    if audit.get('provider')!='reapi':return False
+    task_id=str(audit.get('task_id') or '')
+    if not task_id:return False
+    if job.get('status')=='reserved':
+        # Avoid racing the original request while it may still be polling.
+        try:
+            created=datetime.fromisoformat(str(job['created_at']).replace('Z','+00:00'))
+            if created.tzinfo is None:created=created.replace(tzinfo=timezone.utc)
+            if (datetime.now(timezone.utc)-created).total_seconds()<240:return False
+        except (KeyError,TypeError,ValueError):return False
+    elif job.get('status')!='unknown':return False
+    result=provider.fetch_existing_reapi_result(task_id,str(audit.get('model') or ''))
+    if result is None:return False
+    raw=result.image
+    _,ext=image_type(raw)
+    output=images().key(uid,'results',job['job_id'],ext)
+    images().put_image(output,raw)
+    changed=db().settle(uid,job['job_id'],True,output)
+    if changed:
+        try:db().audit_provider(uid,job['job_id'],'reapi','completed',task_id,result.model,
+                                result.reported_usage,result.elapsed_seconds)
+        except Exception:logging.getLogger(__name__).exception('Recovered task audit update failed')
+    return changed
+
+
 @app.get('/api/history')
 def history(uid:str=Depends(user)):
     result=db().history(uid)
-    # Provider audit already records the actual model, no YDB migration needed.
-    records=db().query('SELECT job_id, model FROM igk_provider_audit WHERE user_id=$u',u=uid)
+    # Revisit old task IDs with GET only; a new paid generation is NEVER submitted.
+    records=db().query('SELECT job_id, model, task_id, provider FROM igk_provider_audit WHERE user_id=$u',u=uid)
+    audits={row['job_id']:row for row in records}
+    # Limit work for responsiveness; errors leave the hold intact for admin review.
+    for job in [j for j in result['jobs'] if j.get('status') in ('unknown','reserved')][:3]:
+        try:
+            if _reconcile_existing_image(uid,job,audits.get(job['job_id'],{})):
+                # Reload to obtain the atomically committed output_key.
+                result=db().history(uid)
+        except Exception:
+            logging.getLogger(__name__).exception('reAPI task recovery deferred for job %s',job.get('job_id'))
     models={row['job_id']:row.get('model','') for row in records}
     # A request_id is needed by the client to distinguish a confirmed failed/refunded
     # attempt from an uncertain result. It is already stored in igk_jobs.
@@ -212,10 +250,17 @@ def generate(p:Generate,uid:str=Depends(user)):
     except Exception:
         db().settle(uid,jid,False,reason='Не удалось сохранить выбор провайдера до генерации')
         raise HTTPException(503,'Ошибка сохранения задания провайдера. Резерв возвращён.')
+    provider_task_id=''
+    def on_task_created(task_id,model):
+        nonlocal provider_task_id
+        provider_task_id=task_id
+        # Best effort early persistence: useful even if the container times out later.
+        db().audit_provider(uid,jid,selected,'reserved',task_id,model)
     try:
         source=images().get(reference_key) if reference_key else None
         url=images().url(reference_key) if reference_key and selected=='reapi' else ''
-        result=provider.generate(prompt,p.mode,source,selected=selected,aspect=p.aspect,reference_url=url,model_choice=p.model)
+        result=provider.generate(prompt,p.mode,source,selected=selected,aspect=p.aspect,
+                                 reference_url=url,model_choice=p.model,on_task_created=on_task_created)
         raw=result.image
         ctype,ext=image_type(raw)
         output=images().key(uid,'results',jid,ext)
@@ -225,7 +270,8 @@ def generate(p:Generate,uid:str=Depends(user)):
         except Exception:pass  # settlement already committed; do not mark completed job as failed
         return {'job_id':jid,'status':'completed','reused':False,'image_url':images().url(output),'provider':selected}
     except provider.ProviderError as exc:
-        try:db().audit_provider(uid,jid,selected,'failed' if exc.definite else 'unknown',exc.task_id,model=provider.reapi_model(p.model,p.mode,p.aspect),note=str(exc))
+        recovered_id=exc.task_id or provider_task_id
+        try:db().audit_provider(uid,jid,selected,'failed' if exc.definite else 'unknown',recovered_id,model=provider.reapi_model(p.model,p.mode,p.aspect),note=str(exc))
         except Exception:pass
         if exc.definite:
             db().settle(uid,jid,False,reason=str(exc))
@@ -233,7 +279,7 @@ def generate(p:Generate,uid:str=Depends(user)):
             db().mark_unknown(uid,jid,(str(exc)+' '+exc.task_id).strip())
         raise HTTPException(502,str(exc)) from exc
     except Exception:
-        try:db().audit_provider(uid,jid,selected,'unknown',model=provider.reapi_model(p.model,p.mode,p.aspect),note='Ошибка выполнения или хранения результата')
+        try:db().audit_provider(uid,jid,selected,'unknown',provider_task_id,model=provider.reapi_model(p.model,p.mode,p.aspect),note='Ошибка выполнения или хранения результата')
         except Exception:pass
         db().mark_unknown(uid,jid,'Ошибка выполнения или хранения результата. Нужна проверка администратора.')
         raise HTTPException(502,'Результат требует проверки. Не отправляйте задание повторно.')
