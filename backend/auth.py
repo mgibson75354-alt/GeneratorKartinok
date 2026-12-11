@@ -12,7 +12,7 @@ def validate_max_init_data(raw: str, bot_token: str, now=None):
     except ValueError as exc:
         raise AuthError('Неверные данные MAX') from exc
     params=dict(pairs)
-    if len(pairs)!=len(params) or not params.get('hash'): raise AuthError('Ошибка подписи MAX')
+    if len(pairs)!=len(params) or not params.get('hash'): raise AuthError('Для запуска приложения войдите в мессенджер MAX и подпишитесь на канал')
     try:
         issued=int(params['auth_date'])
         now=int(now if now is not None else time.time())
@@ -25,7 +25,7 @@ def validate_max_init_data(raw: str, bot_token: str, now=None):
     signed='\n'.join(f'{k}={v}' for k,v in sorted(params.items()) if k!='hash')
     secret=hmac.new(b'WebAppData',bot_token.encode(),hashlib.sha256).digest()
     digest=hmac.new(secret,signed.encode(),hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(digest,params['hash']): raise AuthError('Ошибка подписи MAX')
+    if not hmac.compare_digest(digest,params['hash']): raise AuthError('Для запуска приложения войдите в мессенджер MAX и подпишитесь на канал')
     return {'user_id':str(user_id),'name':str(user.get('first_name',''))[:80]}
 
 def validate_generator_launch(raw: str):
@@ -36,7 +36,7 @@ def validate_generator_launch(raw: str):
     try:
         return validate_max_init_data(raw, primary)
     except AuthError as exc:
-        if not router or router == primary or str(exc) != 'Ошибка подписи MAX':
+        if not router or router == primary or str(exc) != 'Для запуска приложения войдите в мессенджер MAX и подпишитесь на канал':
             raise
     return validate_max_init_data(raw, router)
 
