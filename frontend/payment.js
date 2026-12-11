@@ -7,7 +7,7 @@ const rubles = k => (Number(k||0)/100).toLocaleString('ru-RU',{style:'currency',
 const dt = x => x ? new Date(x).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}) : 'Дата неизвестна';
 const safeHttps = u => {try {const a=new URL(u);return a.protocol==='https:' ? a.href : '';}catch{return '';}};
 const statusName = x => ({pending:'Ожидает оплаты',review:'На проверке',clarify:'Требуется уточнение',paid:'Кредиты начислены',cancelled:'Отменена'}[x]||x||'—');
-let token='',currentOrder=null,paymentQr='',paymentLink='',orders=[];
+let token='',currentOrder=null,paymentQr='',orders=[];
 let ordersRequestSequence=0;
 async function api(path,{method='GET',body=null}={}) {
   const isForm=body instanceof FormData;
@@ -32,7 +32,6 @@ async function login() {
     if(!profile.payments_enabled) throw Error('Пополнение баланса временно выключено.');
     $('balance').textContent=credits(profile.wallet.available);
     paymentQr=safeHttps(profile.payment_qr_url);
-    paymentLink=safeHttps(profile.payment_sbp_link);
     $('gate').classList.add('hidden');$('workspace').classList.remove('hidden');
     await loadOrders();
   } catch(err){$('gate-title').textContent='Доступ не подтверждён';$('gate-message').textContent=err.message;$('retry').classList.remove('hidden');}
@@ -65,7 +64,7 @@ async function loadOrders(){
       $('pay-order-summary').textContent=`Заявка ${updated.order_id.slice(0,12)} · ${rubles(updated.amount)} · ${statusName(updated.status)}`;
       const actionable=['pending','review','clarify'].includes(updated.status);
       $('pay-proof').classList.toggle('hidden',!actionable);
-      $('pay-qr-button').classList.toggle('hidden',!actionable||(!paymentQr&&!paymentLink));
+      $('pay-qr-button').classList.toggle('hidden',!actionable||!paymentQr);
       $('pay-start').classList.toggle('hidden',actionable);
       if(!actionable){$('pay-proof-file').value='';}
       info('pay-message',updated.status==='clarify'?('Требуется уточнение: '+(updated.clarify_reason||'Загрузите новое подтверждение.')):'');
@@ -95,7 +94,7 @@ function showOrder(o){
   $('pay-order-summary').textContent=`Заявка ${o.order_id.slice(0,12)} · ${rubles(o.amount)} · ${statusName(o.status)}`;
   const actionable=['pending','review','clarify'].includes(o.status);
   $('pay-proof').classList.toggle('hidden',!actionable);
-  $('pay-qr-button').classList.toggle('hidden',!actionable||(!paymentQr&&!paymentLink));
+  $('pay-qr-button').classList.toggle('hidden',!actionable||!paymentQr);
   $('pay-start').classList.toggle('hidden',actionable);
   $('pay-proof-file').value='';
   info('pay-message',o.status === 'clarify' ? ('Требуется уточнение: '+(o.clarify_reason||'Загрузите новое подтверждение.')) : '');
@@ -171,7 +170,7 @@ $('pay-submit').onclick=async()=>{
   }catch(err){info('pay-message',/HTTP 413/.test(err.message)?'Сервер отклонил файл из-за ограничения размера (HTTP 413). Попробуйте более компактный JPG или обратитесь к администратору.':err.message,true);}finally{b.disabled=false;}
 };
 $('pay-qr-button').onclick=async()=>{
-  if(!currentOrder || (!paymentQr&&!paymentLink))return;
+  if(!currentOrder || !paymentQr)return;
   const button=$('pay-qr-button');button.disabled=true;
   try{await loadOrders();}catch(err){info('pay-message','Не удалось проверить заявку: '+err.message,true);button.disabled=false;return;}
   button.disabled=false;
@@ -179,10 +178,10 @@ $('pay-qr-button').onclick=async()=>{
   $('sbp-modal-sum').textContent=rubles(currentOrder.amount);
   $('sbp-modal-credits').textContent=credits(currentOrder.amount);
   $('sbp-modal-order-id').textContent='Заявка: '+currentOrder.order_id.slice(0,12);
-  $('pay-qr').classList.toggle('hidden',!paymentQr);
-  if(paymentQr)$('pay-qr').src=paymentQr;else $('pay-qr').removeAttribute('src');
-  $('pay-link').classList.toggle('hidden',!paymentLink);if(paymentLink)$('pay-link').href=paymentLink;
   $('pay-qr-error').classList.add('hidden');
+  $('pay-qr').classList.remove('hidden');
+  $('pay-qr').removeAttribute('src');
+  $('pay-qr').src=paymentQr;
   $('pay-qr-modal').classList.remove('hidden');$('pay-qr-back').focus();
 };
 $('pay-qr').onerror=()=>{$('pay-qr').classList.add('hidden');$('pay-qr-error').classList.remove('hidden');};

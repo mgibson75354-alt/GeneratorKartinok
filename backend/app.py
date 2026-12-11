@@ -145,7 +145,6 @@ def profile(uid:str=Depends(user)):
             'payments_enabled':config.flag('PAYMENTS_ENABLED'),
             'admin':uid in config.admin_ids(),
             'payment_qr_url':os.getenv('PAYMENT_QR_URL',''),
-            'payment_sbp_link':os.getenv('PAYMENT_SBP_LINK',''),
             'provider_selector_visible':config.flag('PROVIDER_SELECTOR_VISIBLE'),
             'provider_default':'reapi',
             'available_providers':['reapi'] if os.getenv('REAPI_API_KEY') else [],

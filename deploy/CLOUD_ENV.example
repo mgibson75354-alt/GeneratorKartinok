@@ -28,4 +28,3 @@ WELCOME_BONUS_ENABLED=1
 GENERATION_ENABLED=0
 PAYMENTS_ENABLED=0
 PAYMENT_QR_URL=https://storage.yandexcloud.net/YOUR-WEB-BUCKET/payment/QR-SBP.jpg
-PAYMENT_SBP_LINK=https://vtb.paymo.ru/collect-money/qr/?transaction=CHECK-YOUR-VTB-LINK

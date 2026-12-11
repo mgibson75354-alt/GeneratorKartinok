@@ -8,6 +8,22 @@
     <link rel="stylesheet" href="styles.css?v=igk-gap-after-headings-20261129-1">
     <script src="https://st.max.ru/js/max-web-app.js"></script>
     <script src="config.js"></script>
+    <style>
+        #generation-panel {
+            --generation-action-gap: 18px;
+            padding-bottom: var(--generation-action-gap);
+        }
+        #generation-panel > #generate {
+            margin-top: var(--generation-action-gap);
+        }
+        #generation-panel > #message:empty {
+            display: none;
+        }
+        #generation-panel > #message:not(:empty) {
+            min-height: 0;
+            margin: 8px 0 0;
+        }
+    </style>
 </head>
 <body>
 <main class="wrap">

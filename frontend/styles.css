@@ -1158,11 +1158,19 @@ footer {
 
 .sbp-dialog .sbp-summary {
     background: #f5f7fa;
-    padding: 78px 68px 60px;
+    padding: 78px clamp(26px, 4vw, 58px) 60px;
+}
+
+.sbp-dialog .sbp-summary-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 32px;
 }
 
 .sbp-dialog .sbp-summary h2 {
-    margin: 0 0 32px;
+    margin: 0;
     font: 400 clamp(27px, 3vw, 37px)/1.22 Georgia, 'Times New Roman', serif;
     color: #17253a;
 }
@@ -1283,23 +1291,13 @@ footer {
     text-align: center;
 }
 
-.sbp-dialog #pay-link.sbp-bank-link {
-    width: auto;
-    min-width: 150px;
-    margin-top: 25px;
-    padding: 10px 15px;
-    min-height: 42px;
-    font-size: 12px;
-    background: #fff;
-    color: #895f46;
-    border: 1px solid #cbb39f;
-    border-radius: 12px;
-}
-
 .sbp-dialog #pay-qr-back.sbp-return-button {
-    width: 100% !important;
+    flex: 0 0 auto;
+    width: auto;
     min-height: 42px;
-    margin-top: 36px !important;
+    margin: 0;
+    padding: 8px 10px;
+    white-space: nowrap;
     background: #fff;
     color: #1b63d7;
     border: 1px solid #5b98fa;
@@ -1321,7 +1319,7 @@ footer {
         padding: 26px 26px 24px;
     }
 
-    .sbp-dialog .sbp-summary h2 {
+    .sbp-dialog .sbp-summary-header {
         margin-bottom: 14px;
     }
 
@@ -1351,10 +1349,6 @@ footer {
 
     .sbp-dialog .sbp-payment .sbp-payment-description {
         margin-bottom: 24px;
-    }
-
-    .sbp-dialog #pay-qr-back.sbp-return-button {
-        margin-top: 25px !important;
     }
 
     .sbp-dialog .sbp-desktop-break {

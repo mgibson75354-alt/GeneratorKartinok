@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="theme-color" content="#f5efe7">
     <title>Пополнение баланса · ИИ-ГенераторКартинок</title>
-    <link rel="stylesheet" href="styles.css?v=igk-v17-qr">
+    <link rel="stylesheet" href="styles.css?v=20261211-qr-only">
     <script src="https://st.max.ru/js/max-web-app.js"></script>
     <script src="config.js"></script>
 </head>
@@ -74,7 +74,10 @@
     <div class="modal sbp-layout">
         <div class="sbp-page-body">
             <section class="sbp-summary" aria-label="Информация о пополнении">
-                <h2>Пополнение баланса</h2>
+                <div class="sbp-summary-header">
+                    <h2>Пополнение баланса</h2>
+                    <button type="button" id="pay-qr-back" class="button outline sbp-return-button">Вернуться к заявке</button>
+                </div>
                 <p class="sbp-summary-description">Предоплата услуг генерации изображений</p>
                 <strong id="sbp-modal-sum"></strong>
                 <p id="sbp-modal-credits"></p>
@@ -91,12 +94,7 @@
                     <p class="sbp-payment-description">Для оплаты отсканируйте QR-код камерой телефона<br
                             class="sbp-desktop-break"> или поделитесь картинкой со своим банковским приложением</p>
                     <div class="sbp-qr-card"><img id="pay-qr" alt="QR-код СБП"></div>
-                    <p id="pay-qr-error" class="hint hidden">Не удалось загрузить QR-код. Используйте ссылку или
-                        обратитесь к администратору.</p>
-                    <a id="pay-link" class="button outline sbp-bank-link hidden" target="_blank"
-                       rel="noopener noreferrer">Оплатить по ссылке ВТБ</a>
-                    <button type="button" id="pay-qr-back" class="button outline sbp-return-button">Вернуться к заявке
-                    </button>
+                    <p id="pay-qr-error" class="hint hidden">Не удалось загрузить QR-код. Обратитесь к администратору.</p>
                 </div>
             </section>
         </div>
@@ -111,6 +109,6 @@
     </div>
 </div>
 <script src="max-launch.js?v=20261211-1"></script>
-<script src="payment.js?v=20261211-1"></script>
+<script src="payment.js?v=20261211-qr-only"></script>
 </body>
 </html>
