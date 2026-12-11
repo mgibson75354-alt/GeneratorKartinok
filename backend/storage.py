@@ -183,12 +183,17 @@ class Store:
         return self.query("SELECT user_id,job_id,status,created_at,price,kind,prompt,error FROM igk_jobs "
                           "WHERE status IN ('reserved','unknown') ORDER BY created_at DESC LIMIT 100")
 
-    def create_order(self,user,kopeks):
+    def create_order(self,user,kopeks,*,queue_reminder=False):
         if kopeks not in (5000,10000,20000,50000): raise Conflict('Недопустимая сумма пополнения')
         order=uuid.uuid4().hex;t=now()
         def operation(tx):
-            self.run(tx,'INSERT INTO igk_topups (order_id,user_id,created_at,amount,status,proof_key,bank_reference,receipt,confirmed_at) '
-                 "VALUES ($id,$u,$t,$a,'pending','','','','')",id=order,u=user,t=t,a=kopeks)
+            if queue_reminder:
+                self.run(tx, 'INSERT INTO igk_topups '
+                         '(order_id,user_id,created_at,amount,status,proof_key,bank_reference,receipt,confirmed_at,reminder_state) '
+                         "VALUES ($id,$u,$t,$a,'pending','','','','','queued')", id=order,u=user,t=t,a=kopeks)
+            else:
+                self.run(tx,'INSERT INTO igk_topups (order_id,user_id,created_at,amount,status,proof_key,bank_reference,receipt,confirmed_at) '
+                         "VALUES ($id,$u,$t,$a,'pending','','','','')",id=order,u=user,t=t,a=kopeks)
         self.transaction(operation)
         return {'order_id':order,'amount':kopeks,'status':'pending','created_at':t}
 

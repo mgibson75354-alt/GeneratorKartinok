@@ -28,3 +28,7 @@ WELCOME_BONUS_ENABLED=1
 GENERATION_ENABLED=0
 PAYMENTS_ENABLED=0
 PAYMENT_QR_URL=https://storage.yandexcloud.net/YOUR-WEB-BUCKET/payment/QR-SBP.jpg
+
+# Optional: apply deploy/ydb_topup_reminders.sql before enabling.
+TOPUP_REMINDERS_ENABLED=0
+# TOPUP_REMINDER_SECRET: 64 random hex characters; in Lockbox, never in Git.

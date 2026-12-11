@@ -8,10 +8,10 @@ from io import BytesIO
 from datetime import datetime, timezone
 import logging
 from typing import Literal
-from fastapi import FastAPI, Depends, Header, HTTPException, UploadFile, File
+from fastapi import FastAPI, Body, Depends, Header, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
-from . import auth, config, provider
+from . import auth, config, provider, topup_reminders
 from .storage import Store,Conflict
 from .images import Images,image_type
 from .admin_topups import AdminTopups
@@ -293,8 +293,20 @@ def admin_provider_usage(uid:str=Depends(admin)):
 @app.post('/api/payments/orders')
 def create_order(p:NewOrder,uid:str=Depends(user)):
     if not config.flag('PAYMENTS_ENABLED'):raise HTTPException(503,'Пополнения пока отключены')
-    try:return db().create_order(uid,p.amount)
+    try:
+        if topup_reminders.enabled():
+            return db().create_order(uid,p.amount,queue_reminder=True)
+        return db().create_order(uid,p.amount)
     except Conflict as exc:raise HTTPException(400,str(exc)) from exc
+
+# Yandex timer uses POST / by default. The dedicated path is also supported.
+@app.post('/', include_in_schema=False)
+@app.post('/internal/topup-reminders', include_in_schema=False)
+def send_topup_reminders(event=Body(default=None)):
+    if not topup_reminders.enabled() or not topup_reminders.authorized(event):
+        raise HTTPException(404, 'Not Found')
+    return topup_reminders.run(db())
+
 
 @app.get('/api/payments/orders')
 def orders(uid:str=Depends(user)):
