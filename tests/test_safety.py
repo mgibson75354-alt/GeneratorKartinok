@@ -10,13 +10,14 @@ from backend.images import image_type
 PNG=b'\x89PNG\r\n\x1a\n'+b'fakeimage'
 
 def test_models_both_text_and_reference():
-    a=Generate(request_id='abcdefgh',prompt='Красивое кафе на рассвете',confirm_rights=True)
-    b=Generate(request_id='abcdefgh',prompt='Красивое кафе на рассвете',style='advertising',mode='reference',confirm_rights=True)
+    a=Generate(request_id='abcdefgh',prompt='Красивое кафе на рассвете')
+    b=Generate(request_id='abcdefgh',prompt='Красивое кафе на рассвете',style='advertising',mode='reference')
     assert 'Фотореалистичное' in composed_prompt(a)
     assert 'рекламная' in composed_prompt(b)
 
-def test_prompt_min_length():
-    with pytest.raises(Exception): Generate(request_id='abcdefgh',prompt='short')
+def test_prompt_nonempty_after_trimming():
+    assert Generate(request_id='abcdefgh',prompt='  Кот  ').prompt == 'Кот'
+    with pytest.raises(Exception): Generate(request_id='abcdefgh',prompt='   ')
 
 def test_price_validation(monkeypatch):
     monkeypatch.setenv('IMAGE_PRICE_KOPEKS','-1')

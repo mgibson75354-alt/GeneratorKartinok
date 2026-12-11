@@ -40,7 +40,8 @@ const el = (tag, className = '', content = '') => {
   return node;
 };
 
-let token = '', active = false, referenceKey = '', busy = false, pendingRequestId = '';
+let token = '', active = false, referenceKey = '', busy = false;
+let pendingPayload = null, lastSubmitted = '', referenceUploadSequence = 0;
 let modelPrices = {grok:500, grok_detail:750, gpt_image_26_flare:500, gpt_image_26_sunburst:750, nano_banana_21:500, nano_banana_pro:750}, allowedModels=['grok'];
 let currentHistory = {jobs:[], movements:[]};
 let currentWallet = {available:0, held:0};
@@ -62,24 +63,37 @@ async function api(path, opts = {}) {
   });
   let data;
   try { data = await res.json(); } catch { throw Error(`HTTP ${res.status}`); }
-  if (!res.ok) throw Error(typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`);
+  if (!res.ok) {
+    const error = Error(typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`);
+    error.status = res.status;
+    throw error;
+  }
   return data;
 }
 function message(value, isError = false) {
   $('message').textContent = value;
   $('message').classList.toggle('error', isError);
 }
+function draft() {
+  const useReference = $('reference-toggle').checked;
+  return {provider:'reapi', model:$('model').value, prompt:$('prompt').value.trim(),
+    style:$('style').value, aspect:$('aspect').value,
+    mode:useReference ? 'reference' : 'text', reference_key:useReference ? referenceKey : ''};
+}
 function check() {
-  $('generate').disabled = !active || !token || busy || !$('rights').checked ||
-    $('prompt').value.trim().length < 10 || ($('reference-toggle').checked && !referenceKey) ||
-    !allowedModels.includes($('model').value);
+  const button = $('generate');
+  const fields = draft();
+  button.textContent = pendingPayload && !busy ? 'Проверить генерацию' : 'Сгенерировать изображение';
+  button.disabled = !active || !token || busy || !fields.prompt ||
+    (!pendingPayload && ((fields.mode === 'reference' && !fields.reference_key) ||
+      !allowedModels.includes(fields.model) || JSON.stringify(fields) === lastSubmitted));
 }
 async function login() {
   $('retry').classList.add('hidden');
   $('subscribe').classList.add('hidden');
   $('gate-title').textContent = 'Проверяем подключение…';
   try {
-    const init = window.WebApp?.initData;
+    const init = await window.ImageGeneratorMax.initData();
     if (!init) throw Error('Откройте мини-приложение кнопкой внутри MAX, не прямой ссылкой.');
     const response = await fetch(base + '/api/auth', {
       method:'POST', headers:{'Content-Type':'application/json'},
@@ -92,6 +106,7 @@ async function login() {
       throw error;
     }
     token = data.token;
+    window.ImageGeneratorMax.link('payment-link', init);
     await refresh();
     $('gate').classList.add('hidden');
     $('workspace').classList.remove('hidden');
@@ -116,7 +131,7 @@ async function refresh() {
   allowedModels = Array.isArray(profile.available_models) && profile.available_models.length ? profile.available_models : ['grok'];
   modelPrices = profile.model_prices || {grok:profile.price};
   $('model').querySelectorAll('option').forEach(opt => opt.disabled = !allowedModels.includes(opt.value));
-  if (!allowedModels.includes($('model').value)) $('model').value = 'grok';
+
   $('balance').textContent = credits(currentWallet.available);
   updateModelPrice();
   if (!active) message('Генерация через reAPI не включена в настройках сервера.', true);
@@ -289,95 +304,136 @@ $('prompt').addEventListener('input', () => {
   $('prompt-length').textContent = $('prompt').value.length + ' / 1800';
   check();
 });
-$('rights').onchange = check;
 $('reference-toggle').onchange = () => {
+  ++referenceUploadSequence;
   referenceKey = '';
-  // Keep request_id after uncertain network outcomes: avoids a second paid task.
   $('reference').value = '';
-  $('reference-preview').removeAttribute('src');
-  $('reference-preview').classList.add('hidden');
-  $('reference-status').textContent = '';
-  $('rights').checked = false;
+  clearReferencePreview();
   $('reference-panel').classList.toggle('hidden', !$('reference-toggle').checked);
   check();
 };
 $('model').onchange = () => { updateModelPrice(); check(); };
+$('style').onchange = check;
+$('aspect').onchange = check;
+function clearReferencePreview() {
+  $('reference-preview').removeAttribute('src');
+  $('reference-preview').classList.add('hidden');
+  $('reference-status').textContent = '';
+}
 function updateModelPrice() {
   const cost = modelPrices[$('model').value];
   $('price').textContent = Number.isFinite(Number(cost)) ? credits(cost) : '— кредитов';
 }
 $('reference').onchange = async () => {
+  const sequence = ++referenceUploadSequence;
   referenceKey = '';
-  $('rights').checked = false; // A new uploaded photo requires new consent.
+  clearReferencePreview();
+  check();
   const file = $('reference').files[0];
-  if (!file) { check(); return; }
-  if (file.size > 8 * 1024 * 1024) { message('Файл больше 8 МБ', true); check(); return; }
+  if (!file) return;
+  if (file.size > 8 * 1024 * 1024) {
+    message('Файл больше 8 МБ', true);
+    $('reference').value = '';
+    return;
+  }
   $('reference-status').textContent = 'Загружаем референс…';
   const form = new FormData(); form.append('file', file);
   try {
     const data = await api('/api/reference', {method:'POST', body:form});
+    if (sequence !== referenceUploadSequence) return;
     referenceKey = data.reference_key;
     $('reference-preview').src = data.preview_url;
     $('reference-preview').classList.remove('hidden');
-    $('reference-status').textContent = 'Референс загружен. Подтвердите права на его обработку.';
-  } catch (err) { message(err.message, true); }
-  check();
+    $('reference-status').textContent = 'Референс загружен.';
+  } catch (err) {
+    if (sequence !== referenceUploadSequence) return;
+    $('reference-status').textContent = '';
+    $('reference').value = '';
+    message(err.message, true);
+  } finally {
+    if (sequence === referenceUploadSequence) check();
+  }
 };
+function pendingJob() {
+  return currentHistory.jobs.find(job => job.request_id === pendingPayload?.request_id);
+}
+function finishFromHistory(job) {
+  if (job?.status === 'failed') {
+    pendingPayload = null;
+    lastSubmitted = ''; // Confirmed failure: same inputs can be retried without duplicating a charge.
+    message('Генерация не удалась. Резерв возвращён. Можно попробовать ещё раз.', true);
+    return true;
+  }
+  if (job?.status === 'completed') {
+    pendingPayload = null;
+    message('Изображение создано. Откройте результат в архиве.');
+    return true;
+  }
+  return false;
+}
 $('generate').onclick = async () => {
-  check(); if ($('generate').disabled) return;
-  busy = true; check(); message('Генерация выполняется. Не закрывайте приложение…');
-  // Reuse request_id after an uncertain network result: the server's idempotency
-  // ledger will return the original job instead of launching a second paid call.
-  if (!pendingRequestId) pendingRequestId = crypto.randomUUID();
+  check();
+  if ($('generate').disabled) return;
+  busy = true;
+  check();
+  const fields = draft();
+  const signature = JSON.stringify(fields);
+  const alreadyPending = Boolean(pendingPayload);
   try {
-    const payload = {
-      request_id:pendingRequestId, provider:'reapi', model:$('model').value,
-      prompt:$('prompt').value.trim(), style:$('style').value, aspect:$('aspect').value,
-      mode:$('reference-toggle').checked ? 'reference' : 'text', reference_key:$('reference-toggle').checked ? referenceKey : '', confirm_rights:$('rights').checked
-    };
+    if (alreadyPending) {
+      message('Проверяем предыдущую генерацию…');
+      await refresh();
+      const job = pendingJob();
+      if (finishFromHistory(job)) return;
+      // Only retry the original immutable request if the form still matches.
+      if (job || signature !== lastSubmitted) {
+        message('Статус предыдущей генерации пока не подтверждён. Новое задание не отправлено.', true);
+        return;
+      }
+    } else {
+      pendingPayload = {...fields, request_id:crypto.randomUUID()};
+      lastSubmitted = signature;
+    }
+    const payload = pendingPayload;
+    message('Генерация выполняется. Не закрывайте приложение…');
     const data = await api('/api/generate', {method:'POST',
       headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
-    if (data.status === 'completed' && safeHttps(data.image_url)) {
-      pendingRequestId = ''; // Completed jobs never need an idempotent retry.
-      showResultImage(data.image_url, {...payload, ...data});
-      message('Изображение создано!');
-      $('result-panel').scrollIntoView({behavior:'smooth'});
-    } else if (data.status === 'failed') {
-      pendingRequestId = ''; // YDB confirms this job failed and its hold was released.
-      message('Генерация не удалась. Резерв возвращён. Можно попробовать ещё раз.', true);
-    } else {
-      message('Задание: ' + statusName(data.status) + '. Не создавайте повторную генерацию до проверки.');
+    if (data.status === 'completed') {
+      pendingPayload = null;
+      if (safeHttps(data.image_url)) {
+        showResultImage(data.image_url, {...payload, ...data});
+        message('Изображение создано!');
+        $('result-panel').scrollIntoView({behavior:'smooth'});
+      } else {
+        message('Изображение создано. Откройте результат в архиве.');
+      }
+    } else if (!finishFromHistory(data)) {
+      message('Задание: ' + statusName(data.status) + '. Новая генерация пока не отправлена.');
     }
-    await refresh();
-    if (data.status === 'completed' && safeHttps(data.image_url)) {
-      const saved = currentHistory.jobs.find(job => job.job_id === data.job_id || job.request_id === payload.request_id);
-      if (saved) showResultImage(data.image_url, {...payload, ...data, ...saved});
-    }
-  } catch (err) {
-    // Never create a second paid task after a mere HTTP/network error.
-    // The server confirms a refund by returning status=failed for THIS request_id.
-    let matchingJob = null;
     try {
       await refresh();
-      matchingJob = currentHistory.jobs.find(job => job.request_id === pendingRequestId);
-    } catch { /* If the status cannot be verified, retain the idempotency key. */ }
-    if (matchingJob?.status === 'failed') {
-      pendingRequestId = '';
-      message('Генерация не удалась. Резерв возвращён. Можно попробовать ещё раз.', true);
-    } else if (matchingJob?.status === 'completed') {
-      pendingRequestId = '';
-      message('Изображение создано. Откройте результат в архиве.');
-    } else if (matchingJob?.status === 'reserved' || matchingJob?.status === 'unknown') {
-      message('Задание ещё выполняется или требует проверки. Не отправляйте новую генерацию.', true);
+      if (data.status === 'completed' && safeHttps(data.image_url)) {
+        const saved = currentHistory.jobs.find(job => job.job_id === data.job_id || job.request_id === payload.request_id);
+        if (saved) showResultImage(data.image_url, {...payload, ...data, ...saved});
+      }
+    } catch { /* Preserve the confirmed result even if refreshing the archive fails. */ }
+  } catch (err) {
+    // Do not create a fresh paid request on a transport error.
+    if (!alreadyPending && [400, 401, 403, 409, 422].includes(err.status)) {
+      pendingPayload = null;
+      lastSubmitted = '';
+      message(err.message, true);
     } else {
-      message(err.message + ' Статус задания не подтверждён. Повторная попытка использует тот же номер запроса.', true);
+      let job;
+      try { await refresh(); job = pendingJob(); } catch { /* Keep the original request. */ }
+      if (!finishFromHistory(job)) {
+        message(err.message + ' Статус предыдущей генерации пока не подтверждён.', true);
+      }
     }
   } finally { busy = false; check(); }
 };
 $('new-image').onclick = () => {
   clearResultImage();
-  $('rights').checked = false;
-  pendingRequestId = '';
   check();
   window.scrollTo({top:0, behavior:'smooth'});
 };

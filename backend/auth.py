@@ -7,7 +7,10 @@ class AuthError(Exception): pass
 
 def validate_max_init_data(raw: str, bot_token: str, now=None):
     if not raw or not bot_token or len(raw)>20000: raise AuthError('БД недоступна')
-    pairs=parse_qsl(raw,keep_blank_values=True,strict_parsing=True)
+    try:
+        pairs=parse_qsl(raw,keep_blank_values=True,strict_parsing=True)
+    except ValueError as exc:
+        raise AuthError('Неверные данные MAX') from exc
     params=dict(pairs)
     if len(pairs)!=len(params) or not params.get('hash'): raise AuthError('Ошибка подписи MAX')
     try:
@@ -24,6 +27,19 @@ def validate_max_init_data(raw: str, bot_token: str, now=None):
     digest=hmac.new(secret,signed.encode(),hashlib.sha256).hexdigest()
     if not hmac.compare_digest(digest,params['hash']): raise AuthError('Ошибка подписи MAX')
     return {'user_id':str(user_id),'name':str(user.get('first_name',''))[:80]}
+
+def validate_generator_launch(raw: str):
+    # The original token remains the channel membership token. The optional
+    # router token is for verifying the signature of launches via the shared bot.
+    primary = os.getenv('MAX_BOT_TOKEN')
+    router = os.getenv('MAX_ROUTER_BOT_TOKEN')
+    try:
+        return validate_max_init_data(raw, primary)
+    except AuthError as exc:
+        if not router or router == primary or str(exc) != 'Ошибка подписи MAX':
+            raise
+    return validate_max_init_data(raw, router)
+
 
 def is_subscriber(user_id, bot_token, chat_id):
     """Verify MAX channel membership. Report a SAFE failure class, never tokens or response bodies."""

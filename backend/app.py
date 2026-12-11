@@ -10,7 +10,7 @@ import logging
 from typing import Literal
 from fastapi import FastAPI, Depends, Header, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from . import auth, config, provider
 from .storage import Store,Conflict
 from .images import Images,image_type
@@ -49,12 +49,15 @@ class Generate(BaseModel):
     request_id: str=Field(min_length=8,max_length=120)
     provider: Literal['reapi','proxyapi']='reapi'  # Backward compatible; server always uses reAPI.
     model: Literal['grok','grok_detail','nano_banana_21','nano_banana_pro','gpt_image_26','gpt_image_26_flare','gpt_image_26_sunburst']='grok'
-    prompt: str=Field(min_length=10,max_length=1800)
+    prompt: str=Field(min_length=1,max_length=1800)
     style: Literal['realistic','advertising','illustration','cinematic','art']='realistic'
     aspect: Literal['1:1','4:5','3:2','2:3','16:9','9:16']='4:5'
     mode: Literal['text','reference']='text'
     reference_key: str=''
-    confirm_rights: bool=False
+    @field_validator('prompt', mode='before')
+    @classmethod
+    def strip_prompt(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 class NewOrder(BaseModel):
     amount: int
@@ -94,7 +97,7 @@ def health():return {'status':'ok','project':'image-generator','database':'ydb'}
 @app.post('/api/auth')
 def signin(payload:SignIn):
     try:
-        identity=auth.validate_max_init_data(payload.init_data,os.environ['MAX_BOT_TOKEN'])
+        identity=auth.validate_generator_launch(payload.init_data)
         uid=identity['user_id']
         if config.flag('REQUIRE_CHANNEL_SUBSCRIPTION','1'):
             if not auth.is_subscriber(uid,os.environ['MAX_BOT_TOKEN'],os.getenv('MAX_CHANNEL_ID')):
@@ -225,7 +228,6 @@ def composed_prompt(p):
 @app.post('/api/generate')
 def generate(p:Generate,uid:str=Depends(user)):
     if not config.flag('GENERATION_ENABLED'):raise HTTPException(503,'Генерация пока выключена')
-    if not p.confirm_rights:raise HTTPException(400,'Подтвердите права на материалы')
     # Provider is fixed on the server. The browser cannot force ProxyAPI.
     selected='reapi'
     if not os.getenv('REAPI_API_KEY'):

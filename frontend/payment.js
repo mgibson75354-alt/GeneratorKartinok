@@ -22,11 +22,12 @@ function info(id,text,isError=false) {const n=$(id);n.textContent=text;n.classLi
 async function login() {
   $('retry').classList.add('hidden');
   try {
-    const init=window.WebApp?.initData;
+    const init=await window.ImageGeneratorMax.initData();
     if(!init) throw Error('Откройте пополнение из приложения внутри MAX.');
     const response=await fetch(base+'/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init_data:init})});
     const data=await response.json();if(!response.ok) throw Error(data.detail||'Ошибка авторизации');
     token=data.token;
+    window.ImageGeneratorMax.link('generator-link', init);
     const profile=await api('/api/profile');
     if(!profile.payments_enabled) throw Error('Пополнение баланса временно выключено.');
     $('balance').textContent=credits(profile.wallet.available);

@@ -1,5 +1,7 @@
 # These are placeholders. Never commit actual values.
 MAX_BOT_TOKEN=SET_IN_LOCKBOX_OR_CONTAINER
+# Optional: bind the existing universal MAX bot token via Lockbox, on this container only.
+# MAX_ROUTER_BOT_TOKEN=SET_EXISTING_ROUTER_TOKEN_IN_LOCKBOX
 MAX_CHANNEL_ID=SET_YOUR_CHANNEL_ID
 REQUIRE_CHANNEL_SUBSCRIPTION=1
 SESSION_SECRET=GENERATE_RANDOM_64_PLUS_CHARACTERS
